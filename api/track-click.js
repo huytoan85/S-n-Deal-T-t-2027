@@ -1,7 +1,7 @@
 import { PRODUCTS_BY_ID } from '../lib/products-meta.js';
 import { classifyTrafficSource, extractSafeHost, normalizeDeviceType, sanitizeText } from '../lib/attribution.js';
 import { getClientIp, hashClientIp } from '../lib/auth.js';
-import { insertClick } from '../lib/supabase.js';
+import { fetchProducts, insertClick, isLocalDevStoreEnabled, isSupabaseConfigured } from '../lib/supabase.js';
 
 const RATE_WINDOW_MS = 60 * 1000;
 const MAX_CLICKS_PER_MIN = 30;
@@ -67,7 +67,11 @@ export async function POST(request) {
       return jsonResponse({ ok: false, error: 'event_id không hợp lệ' }, 400);
     }
 
-    const product = PRODUCTS_BY_ID.get(productId);
+    let product = PRODUCTS_BY_ID.get(productId);
+    if (!product && (isSupabaseConfigured() || isLocalDevStoreEnabled())) {
+      const liveList = await fetchProducts({ includeInactive: true }).catch(() => []);
+      product = liveList.find((item) => String(item.product_id) === productId) || null;
+    }
     if (!product) {
       return jsonResponse({ ok: false, error: 'Sản phẩm không tồn tại' }, 400);
     }

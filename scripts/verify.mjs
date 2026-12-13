@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyTrafficSource, extractSafeHost } from '../lib/attribution.js';
 import { buildDashboardReport, resolveDateRange } from '../lib/analytics.js';
+import { normalizeProductRow, parseCsvText, toGoogleSheetsCsvUrl } from '../lib/product-utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -220,7 +221,62 @@ try {
   const adminRes = await fetch(`${BASE}/admin`);
   assert.equal(homeRes.status, 200);
   assert.equal(adminRes.status, 200);
-  console.log('PASS [6/6] Trang chủ (/) và trang quản trị (/admin) phục vụ HTTP 200 sạch sẽ.');
+  console.log('PASS [6/7] Trang chủ (/) và trang quản trị (/admin) phục vụ HTTP 200 sạch sẽ.');
+
+  // 7. Kiểm tra Product Utils & API Quản lý / Import sản phẩm
+  assert.equal(
+    toGoogleSheetsCsvUrl('https://docs.google.com/spreadsheets/d/1abcDEF_123/edit?gid=456#gid=456'),
+    'https://docs.google.com/spreadsheets/d/1abcDEF_123/export?format=csv&gid=456'
+  );
+  const parsedCsv = parseCsvText('Tên sản phẩm,Giá bán,Giá gốc,Danh mục,Link Shopee\n"Trà Tết, Hộp 30g","150.000đ","200.000đ","Quà biếu Tết","https://shopee.vn/san-pham-i.111222.333444"');
+  assert.equal(parsedCsv.length, 1);
+  const norm = normalizeProductRow(parsedCsv[0], 0);
+  assert.equal(norm.ok, true);
+  assert.equal(norm.item.price, 150000);
+  assert.equal(norm.item.before_price, 200000);
+  assert.ok(norm.item.link.includes('san-pham-i.111222.333444') && norm.item.link.includes('affiliate_id=17304110502'));
+
+  // Unauthenticated /api/admin/products -> 401
+  assert.equal((await fetch(`${BASE}/api/admin/products`)).status, 401);
+
+  // Login & test CRUD / bulk upsert / toggle / delete
+  const reLogin = await fetch(`${BASE}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'test_admin', password: 'test_password_2027' })
+  });
+  const adminCookie = (reLogin.headers.get('set-cookie') || '').split(';')[0];
+
+  const pubBefore = await (await fetch(`${BASE}/api/products`)).json();
+  assert.equal(pubBefore.products.length, 170);
+
+  const bulkRes = await fetch(`${BASE}/api/admin/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ action: 'bulk_upsert', items: parsedCsv })
+  });
+  assert.equal(bulkRes.status, 200);
+  const bulkJson = await bulkRes.json();
+  assert.equal(bulkJson.upserted, 1);
+  assert.equal((await (await fetch(`${BASE}/api/products`)).json()).products.length, 171);
+
+  // Toggle hidden
+  const toggleRes = await fetch(`${BASE}/api/admin/products`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ product_id: '333444', is_active: false })
+  });
+  assert.equal(toggleRes.status, 200);
+  assert.equal((await (await fetch(`${BASE}/api/products`)).json()).products.length, 170);
+
+  // Delete synthetic test product
+  const delRes = await fetch(`${BASE}/api/admin/products?product_id=333444`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal((await (await fetch(`${BASE}/api/products`)).json()).products.length, 170);
+  console.log('PASS [7/7] API Quản lý sản phẩm & Import Excel/CSV/Google Sheets hoạt động chuẩn xác.');
 } finally {
   server.close();
 }

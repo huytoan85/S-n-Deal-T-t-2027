@@ -175,3 +175,237 @@ GRANT EXECUTE ON FUNCTION public.record_product_click(TEXT, TEXT, TEXT, TEXT, TE
 
 REVOKE ALL ON FUNCTION public.list_product_clicks(TEXT, TIMESTAMPTZ, INT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.list_product_clicks(TEXT, TIMESTAMPTZ, INT, INT) TO anon;
+
+-- ============================================================================
+-- Bảng quản lý sản phẩm & RPC đồng bộ hàng loạt (Import Excel/CSV/Google Sheets)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.products (
+  product_id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  price NUMERIC NOT NULL CHECK (price >= 0),
+  before_price NUMERIC NOT NULL DEFAULT 0 CHECK (before_price >= 0),
+  sold INTEGER NOT NULL DEFAULT 0 CHECK (sold >= 0),
+  star NUMERIC NOT NULL DEFAULT 0 CHECK (star >= 0 AND star <= 5),
+  img TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL,
+  grp TEXT NOT NULL DEFAULT '',
+  is_new BOOLEAN NOT NULL DEFAULT false,
+  link TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 1000,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_active_sort
+  ON public.products (is_active, sort_order ASC);
+
+CREATE INDEX IF NOT EXISTS idx_products_category
+  ON public.products (category);
+
+ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.products FROM PUBLIC;
+REVOKE ALL ON TABLE public.products FROM anon;
+REVOKE ALL ON TABLE public.products FROM authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_products_gateway(
+  p_secret TEXT,
+  p_include_inactive BOOLEAN DEFAULT false
+)
+RETURNS TABLE (
+  product_id TEXT,
+  shop_id TEXT,
+  name TEXT,
+  price NUMERIC,
+  before_price NUMERIC,
+  sold INTEGER,
+  star NUMERIC,
+  img TEXT,
+  category TEXT,
+  grp TEXT,
+  is_new BOOLEAN,
+  link TEXT,
+  is_active BOOLEAN,
+  sort_order INTEGER,
+  updated_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    p.product_id, p.shop_id, p.name, p.price, p.before_price, p.sold, p.star,
+    p.img, p.category, p.grp, p.is_new, p.link, p.is_active, p.sort_order, p.updated_at
+  FROM public.products p
+  WHERE p_include_inactive OR p.is_active = true
+  ORDER BY p.sort_order ASC, p.updated_at DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.upsert_products_gateway(
+  p_secret TEXT,
+  p_items JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+  v_count INT := 0;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.products (
+    product_id, shop_id, name, price, before_price, sold, star,
+    img, category, grp, is_new, link, is_active, sort_order, updated_at
+  )
+  SELECT
+    r.product_id, r.shop_id, r.name,
+    GREATEST(COALESCE(r.price, 0), 0),
+    GREATEST(COALESCE(r.before_price, r.price, 0), 0),
+    GREATEST(COALESCE(r.sold, 0), 0),
+    LEAST(GREATEST(COALESCE(r.star, 0), 0), 5),
+    COALESCE(r.img, ''), r.category, COALESCE(r.grp, ''), COALESCE(r.is_new, false),
+    r.link, COALESCE(r.is_active, true), COALESCE(r.sort_order, 1000), NOW()
+  FROM pg_catalog.jsonb_to_recordset(COALESCE(p_items, '[]'::jsonb)) AS r(
+    product_id TEXT, shop_id TEXT, name TEXT, price NUMERIC, before_price NUMERIC,
+    sold INTEGER, star NUMERIC, img TEXT, category TEXT, grp TEXT, is_new BOOLEAN,
+    link TEXT, is_active BOOLEAN, sort_order INTEGER
+  )
+  WHERE COALESCE(r.product_id, '') <> ''
+    AND COALESCE(r.shop_id, '') <> ''
+    AND COALESCE(r.name, '') <> ''
+    AND COALESCE(r.category, '') <> ''
+    AND COALESCE(r.link, '') <> ''
+  ON CONFLICT (product_id) DO UPDATE SET
+    shop_id = EXCLUDED.shop_id,
+    name = EXCLUDED.name,
+    price = EXCLUDED.price,
+    before_price = EXCLUDED.before_price,
+    sold = EXCLUDED.sold,
+    star = EXCLUDED.star,
+    img = EXCLUDED.img,
+    category = EXCLUDED.category,
+    grp = EXCLUDED.grp,
+    is_new = EXCLUDED.is_new,
+    link = EXCLUDED.link,
+    is_active = EXCLUDED.is_active,
+    sort_order = EXCLUDED.sort_order,
+    updated_at = NOW();
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN pg_catalog.jsonb_build_object('upserted', v_count);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_product_active_gateway(
+  p_secret TEXT,
+  p_product_id TEXT,
+  p_is_active BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+  v_count INT := 0;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  UPDATE public.products
+  SET is_active = COALESCE(p_is_active, true), updated_at = NOW()
+  WHERE product_id = p_product_id;
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN pg_catalog.jsonb_build_object('updated', v_count);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_product_gateway(
+  p_secret TEXT,
+  p_product_id TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+  v_count INT := 0;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.products WHERE product_id = p_product_id;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN pg_catalog.jsonb_build_object('deleted', v_count);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_products_gateway(TEXT, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.list_products_gateway(TEXT, BOOLEAN) TO anon;
+
+REVOKE ALL ON FUNCTION public.upsert_products_gateway(TEXT, JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.upsert_products_gateway(TEXT, JSONB) TO anon;
+
+REVOKE ALL ON FUNCTION public.set_product_active_gateway(TEXT, TEXT, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.set_product_active_gateway(TEXT, TEXT, BOOLEAN) TO anon;
+
+REVOKE ALL ON FUNCTION public.delete_product_gateway(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_product_gateway(TEXT, TEXT) TO anon;

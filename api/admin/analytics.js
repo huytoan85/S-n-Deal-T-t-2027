@@ -1,6 +1,7 @@
 import { buildDashboardReport } from '../../lib/analytics.js';
 import { verifyAdminRequest } from '../../lib/auth.js';
-import { fetchAllClicks, isLocalDevStoreEnabled, isSupabaseConfigured } from '../../lib/supabase.js';
+import { PRODUCTS_META } from '../../lib/products-meta.js';
+import { fetchAllClicks, fetchProducts, isLocalDevStoreEnabled, isSupabaseConfigured } from '../../lib/supabase.js';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -27,8 +28,13 @@ export async function GET(request) {
     const supabaseReady = isSupabaseConfigured();
     const localStoreReady = isLocalDevStoreEnabled();
 
-    const clicks = supabaseReady || localStoreReady ? await fetchAllClicks() : [];
-    const report = buildDashboardReport(clicks, { range, from, to });
+    const [clicks, liveProducts] =
+      supabaseReady || localStoreReady
+        ? await Promise.all([fetchAllClicks(), fetchProducts({ includeInactive: true }).catch(() => [])])
+        : [[], []];
+
+    const products = Array.isArray(liveProducts) && liveProducts.length > 0 ? liveProducts : PRODUCTS_META;
+    const report = buildDashboardReport(clicks, { range, from, to, products });
 
     return jsonResponse({
       ok: true,

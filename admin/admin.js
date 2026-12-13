@@ -538,3 +538,372 @@ document.getElementById('exportExcelBtn').addEventListener('click', () => {
 });
 
 checkSession();
+
+// ==================== TAB CHUYỂN ĐỔI & QUẢN LÝ SẢN PHẨM ====================
+let managedProducts = [];
+let pendingImportItems = [];
+let pmPage = 1;
+const PM_PAGE_SIZE = 20;
+
+document.getElementById('adminTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.tab-btn');
+  if (!btn) return;
+  const tab = btn.dataset.tab;
+  for (const el of document.querySelectorAll('#adminTabs .tab-btn')) {
+    el.classList.toggle('active', el === btn);
+  }
+  document.getElementById('tabAnalytics').hidden = tab !== 'analytics';
+  document.getElementById('tabProducts').hidden = tab !== 'products';
+  if (tab === 'products' && managedProducts.length === 0) {
+    loadManagedProducts();
+  }
+});
+
+async function loadManagedProducts() {
+  const countEl = document.getElementById('prodMgmtCount');
+  countEl.textContent = 'Đang tải danh sách sản phẩm từ server...';
+  const res = await fetch('/api/admin/products', { cache: 'no-store' });
+  if (res.status === 401) {
+    showLogin({ authConfigured: true });
+    return;
+  }
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    countEl.textContent = data.error || 'Không thể tải danh sách sản phẩm.';
+    return;
+  }
+  managedProducts = Array.isArray(data.products) ? data.products : [];
+  populatePmCategories();
+  pmPage = 1;
+  renderManagedTable();
+}
+
+function populatePmCategories() {
+  const select = document.getElementById('pmCategory');
+  const prev = select.value;
+  const cats = [...new Set(managedProducts.map((p) => p.category).filter(Boolean))];
+  select.innerHTML = `<option value="all">Tất cả danh mục</option>${cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
+  if (cats.includes(prev)) select.value = prev;
+}
+
+function getFilteredManagedProducts() {
+  const q = document.getElementById('pmSearch').value.trim().toLowerCase();
+  const cat = document.getElementById('pmCategory').value;
+  const st = document.getElementById('pmStatus').value;
+  return managedProducts.filter((p) => {
+    if (cat !== 'all' && p.category !== cat) return false;
+    if (st === 'active' && !p.is_active) return false;
+    if (st === 'hidden' && p.is_active) return false;
+    if (q && !String(p.name || '').toLowerCase().includes(q) && !String(p.product_id || '').includes(q)) return false;
+    return true;
+  });
+}
+
+function renderManagedTable() {
+  const rows = getFilteredManagedProducts();
+  const totalPages = Math.max(1, Math.ceil(rows.length / PM_PAGE_SIZE));
+  if (pmPage > totalPages) pmPage = totalPages;
+  const slice = rows.slice((pmPage - 1) * PM_PAGE_SIZE, pmPage * PM_PAGE_SIZE);
+
+  const activeCount = managedProducts.filter((p) => p.is_active).length;
+  document.getElementById('prodMgmtCount').textContent =
+    `Hiển thị ${rows.length} / ${managedProducts.length} sản phẩm (${activeCount} đang mở bán)`;
+  document.getElementById('pmPageInfo').textContent = `Trang ${pmPage} / ${totalPages}`;
+  document.getElementById('pmPrevBtn').disabled = pmPage <= 1;
+  document.getElementById('pmNextBtn').disabled = pmPage >= totalPages;
+
+  const tbody = document.getElementById('pmBody');
+  if (!slice.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px">Không có sản phẩm phù hợp.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = slice
+    .map((p) => {
+      const imgUrl = !p.img ? '' : p.img.startsWith('http') || p.img.startsWith('/') ? p.img : `/${p.img}`;
+      return `<tr>
+        <td>${imgUrl ? `<img class="prod-thumb" loading="lazy" src="${esc(imgUrl)}" alt="">` : '—'}</td>
+        <td class="prod-name">${esc(p.name)}</td>
+        <td>${esc(p.category)}</td>
+        <td><b>${fmtVnd(p.price)}</b></td>
+        <td>${fmtVnd(p.before_price)}</td>
+        <td>${fmtNum(p.sold)}</td>
+        <td><span class="status-pill ${p.is_active ? 'status-on' : 'status-off'}">${p.is_active ? 'Đang hiện' : 'Đang ẩn'}</span></td>
+        <td>
+          <div class="row-actions">
+            <button type="button" class="btn btn-outline btn-sm" data-act="edit" data-id="${esc(p.product_id)}">✏️ Sửa</button>
+            <button type="button" class="btn btn-outline btn-sm" data-act="toggle" data-id="${esc(p.product_id)}">${p.is_active ? '🙈 Ẩn' : '👁️ Hiện'}</button>
+            <button type="button" class="btn btn-outline btn-sm" data-act="delete" data-id="${esc(p.product_id)}">🗑️ Xóa</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join('');
+}
+
+for (const id of ['pmSearch', 'pmCategory', 'pmStatus']) {
+  document.getElementById(id).addEventListener(id === 'pmSearch' ? 'input' : 'change', () => {
+    pmPage = 1;
+    renderManagedTable();
+  });
+}
+document.getElementById('pmPrevBtn').addEventListener('click', () => {
+  if (pmPage > 1) {
+    pmPage -= 1;
+    renderManagedTable();
+  }
+});
+document.getElementById('pmNextBtn').addEventListener('click', () => {
+  pmPage += 1;
+  renderManagedTable();
+});
+
+// Tải file Excel mẫu chứa toàn bộ sản phẩm hiện có
+document.getElementById('downloadTemplateBtn').addEventListener('click', async () => {
+  if (typeof window.XLSX === 'undefined') {
+    alert('Thư viện Excel chưa sẵn sàng.');
+    return;
+  }
+  if (managedProducts.length === 0) await loadManagedProducts();
+  const rows = managedProducts.map((p) => ({
+    'Tên sản phẩm': p.name,
+    'Giá bán': p.price,
+    'Giá gốc': p.before_price,
+    'Đã bán': p.sold,
+    'Sao': p.star,
+    'Danh mục': p.category,
+    'Nhóm': p.grp || '',
+    'Mới': p.is_new ? '1' : '0',
+    'Link Shopee': p.link,
+    'Link ảnh': p.img,
+    'Hiển thị': p.is_active ? '1' : '0',
+    'Thứ tự': p.sort_order
+  }));
+  const wb = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(rows), 'SanPhamTet2027');
+  window.XLSX.writeFile(wb, 'mau-cap-nhat-san-pham-san-deal-tet-2027.xlsx');
+});
+
+// Chọn file Excel / CSV để đọc trước
+document.getElementById('excelFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  const statusEl = document.getElementById('excelImportStatus');
+  const btn = document.getElementById('importExcelBtn');
+  pendingImportItems = [];
+  btn.disabled = true;
+  statusEl.className = 'import-status';
+  if (!file) {
+    statusEl.textContent = '';
+    return;
+  }
+  if (typeof window.XLSX === 'undefined') {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Không tải được thư viện đọc file Excel.';
+    return;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = window.XLSX.read(buf, { type: 'array' });
+    const firstSheet = wb.SheetNames[0];
+    const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { defval: '' });
+    if (!rows.length) {
+      statusEl.className = 'import-status err';
+      statusEl.textContent = 'File không có dòng dữ liệu nào.';
+      return;
+    }
+    pendingImportItems = rows;
+    btn.disabled = false;
+    statusEl.className = 'import-status ok';
+    statusEl.textContent = `Đã đọc ${rows.length} dòng từ "${file.name}". Bấm "Cập nhật hàng loạt lên Web" để lưu.`;
+  } catch {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Không đọc được file. Hãy kiểm tra đúng định dạng .xlsx hoặc .csv.';
+  }
+});
+
+// Đẩy batch từ file Excel / CSV lên server
+document.getElementById('importExcelBtn').addEventListener('click', async () => {
+  const statusEl = document.getElementById('excelImportStatus');
+  const btn = document.getElementById('importExcelBtn');
+  if (!pendingImportItems.length) return;
+  btn.disabled = true;
+  statusEl.className = 'import-status';
+  statusEl.textContent = 'Đang đồng bộ hàng loạt lên Supabase...';
+  try {
+    const res = await fetch('/api/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'bulk_upsert', items: pendingImportItems })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      statusEl.className = 'import-status err';
+      statusEl.textContent = data.error || 'Import thất bại.';
+      btn.disabled = false;
+      return;
+    }
+    statusEl.className = 'import-status ok';
+    statusEl.textContent = `Thành công! Đã cập nhật ${data.upserted} sản phẩm${data.skipped ? ` (bỏ qua ${data.skipped} dòng lỗi)` : ''}.`;
+    pendingImportItems = [];
+    document.getElementById('excelFileInput').value = '';
+    await loadManagedProducts();
+  } catch {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Lỗi kết nối khi import.';
+    btn.disabled = false;
+  }
+});
+
+// Đồng bộ trực tiếp từ Google Sheets
+document.getElementById('importSheetBtn').addEventListener('click', async () => {
+  const sheetUrl = document.getElementById('googleSheetUrl').value.trim();
+  const statusEl = document.getElementById('sheetImportStatus');
+  const btn = document.getElementById('importSheetBtn');
+  statusEl.className = 'import-status';
+  if (!sheetUrl) {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Vui lòng dán link Google Sheets vào ô trên.';
+    return;
+  }
+  btn.disabled = true;
+  statusEl.textContent = 'Đang đọc Google Sheets & cập nhật...';
+  try {
+    const res = await fetch('/api/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'import_sheet', sheetUrl })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      statusEl.className = 'import-status err';
+      statusEl.textContent = data.error || 'Đồng bộ Google Sheets thất bại.';
+      return;
+    }
+    statusEl.className = 'import-status ok';
+    statusEl.textContent = `Đã đồng bộ xong ${data.upserted} sản phẩm${data.skipped ? ` (bỏ qua ${data.skipped} dòng lỗi)` : ''}!`;
+    await loadManagedProducts();
+  } catch {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Không kết nối được server.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Form thêm / sửa 1 sản phẩm
+function openProductForm(prod = null) {
+  const panel = document.getElementById('productFormPanel');
+  const title = document.getElementById('productFormTitle');
+  document.getElementById('productFormStatus').textContent = '';
+  if (prod) {
+    title.textContent = `Chỉnh sửa: ${prod.name.slice(0, 50)}`;
+    document.getElementById('pfName').value = prod.name || '';
+    document.getElementById('pfCategory').value = prod.category || '';
+    document.getElementById('pfLink').value = prod.link || '';
+    document.getElementById('pfPrice').value = prod.price ?? 0;
+    document.getElementById('pfBefore').value = prod.before_price ?? prod.price ?? 0;
+    document.getElementById('pfSold').value = prod.sold ?? 0;
+    document.getElementById('pfStar').value = prod.star ?? 0;
+    document.getElementById('pfGrp').value = prod.grp || '';
+    document.getElementById('pfImg').value = prod.img || '';
+    document.getElementById('pfSort').value = prod.sort_order ?? 0;
+    document.getElementById('pfNew').checked = Boolean(prod.is_new);
+    document.getElementById('pfActive').checked = prod.is_active !== false;
+  } else {
+    title.textContent = 'Thêm sản phẩm mới';
+    document.getElementById('productForm').reset();
+    document.getElementById('pfStar').value = '5';
+    document.getElementById('pfSold').value = '0';
+    document.getElementById('pfSort').value = '0';
+    document.getElementById('pfNew').checked = true;
+    document.getElementById('pfActive').checked = true;
+  }
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+document.getElementById('openAddProductBtn').addEventListener('click', () => openProductForm(null));
+document.getElementById('closeProductFormBtn').addEventListener('click', () => {
+  document.getElementById('productFormPanel').hidden = true;
+});
+
+document.getElementById('productForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const statusEl = document.getElementById('productFormStatus');
+  const btn = document.getElementById('saveProductBtn');
+  statusEl.className = 'import-status';
+  btn.disabled = true;
+  const item = {
+    name: document.getElementById('pfName').value.trim(),
+    category: document.getElementById('pfCategory').value.trim(),
+    link: document.getElementById('pfLink').value.trim(),
+    price: Number(document.getElementById('pfPrice').value),
+    before_price: Number(document.getElementById('pfBefore').value || document.getElementById('pfPrice').value),
+    sold: Number(document.getElementById('pfSold').value || 0),
+    star: Number(document.getElementById('pfStar').value || 0),
+    grp: document.getElementById('pfGrp').value,
+    img: document.getElementById('pfImg').value.trim(),
+    sort_order: Number(document.getElementById('pfSort').value || 0),
+    is_new: document.getElementById('pfNew').checked,
+    is_active: document.getElementById('pfActive').checked
+  };
+  try {
+    const res = await fetch('/api/admin/products', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item)
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      statusEl.className = 'import-status err';
+      statusEl.textContent = data.error || 'Không thể lưu sản phẩm.';
+      return;
+    }
+    statusEl.className = 'import-status ok';
+    statusEl.textContent = 'Đã lưu sản phẩm thành công!';
+    await loadManagedProducts();
+    setTimeout(() => {
+      document.getElementById('productFormPanel').hidden = true;
+    }, 800);
+  } catch {
+    statusEl.className = 'import-status err';
+    statusEl.textContent = 'Lỗi kết nối server.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Thao tác từng dòng (Sửa / Ẩn-Hiện / Xóa)
+document.getElementById('pmBody').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const pid = btn.dataset.id;
+  const prod = managedProducts.find((p) => p.product_id === pid);
+  if (!prod) return;
+
+  if (act === 'edit') {
+    openProductForm(prod);
+    return;
+  }
+
+  if (act === 'toggle') {
+    btn.disabled = true;
+    const res = await fetch('/api/admin/products', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product_id: pid, is_active: !prod.is_active })
+    });
+    if (res.ok) await loadManagedProducts();
+    btn.disabled = false;
+    return;
+  }
+
+  if (act === 'delete') {
+    if (!confirm(`Xóa sản phẩm "${prod.name}" khỏi kho?\n(Nếu muốn tạm ẩn thì bấm nút "Ẩn" thay vì Xóa)`)) return;
+    btn.disabled = true;
+    const res = await fetch(`/api/admin/products?product_id=${encodeURIComponent(pid)}`, { method: 'DELETE' });
+    if (res.ok) await loadManagedProducts();
+    btn.disabled = false;
+  }
+});

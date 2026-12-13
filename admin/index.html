@@ -54,6 +54,13 @@
     </header>
 
     <main class="dash-main">
+      <!-- Thanh chuyển Tab -->
+      <nav class="admin-tabs" id="adminTabs" aria-label="Chức năng quản trị">
+        <button type="button" class="tab-btn active" data-tab="analytics">📊 Thống kê &amp; Báo cáo</button>
+        <button type="button" class="tab-btn" data-tab="products">🛍️ Quản lý &amp; Import sản phẩm</button>
+      </nav>
+
+      <div id="tabAnalytics" class="tab-pane">
       <!-- Thanh bộ lọc báo cáo & xuất file -->
       <section class="toolbar-card">
         <div class="range-pills" id="rangePills" role="toolbar" aria-label="Khoảng thời gian báo cáo">
@@ -244,6 +251,129 @@
           </div>
         </div>
       </section>
+      </div><!-- /tabAnalytics -->
+
+      <!-- TAB 2: QUẢN LÝ & IMPORT SẢN PHẨM HÀNG LOẠT -->
+      <div id="tabProducts" class="tab-pane" hidden>
+        <section class="panel">
+          <div class="panel-hd">
+            <div>
+              <h2>Cập nhật giá &amp; thêm sản phẩm hàng loạt</h2>
+              <p class="table-sub">Hỗ trợ tải file Excel mẫu, nhập file Excel/CSV hoặc đồng bộ 1 chạm từ Google Sheets công khai. Link Shopee được tự động gắn Affiliate ID 17304110502 &amp; định dạng chuẩn mobile (-i.shopId.itemId).</p>
+            </div>
+            <div class="export-group">
+              <button type="button" class="btn btn-gold btn-sm" id="downloadTemplateBtn">📥 Tải Excel mẫu (toàn bộ SP)</button>
+              <button type="button" class="btn btn-primary btn-sm" id="openAddProductBtn">➕ Thêm 1 sản phẩm</button>
+            </div>
+          </div>
+
+          <div class="import-grid">
+            <div class="import-box">
+              <h3>📤 Cách 1: Nhập từ file Excel / CSV (.xlsx, .csv)</h3>
+              <p class="import-hint">Chỉnh sửa giá bán, giá gốc hoặc thêm dòng mới vào file Excel mẫu rồi chọn file tải lên.</p>
+              <div class="import-row">
+                <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" aria-label="Chọn file Excel hoặc CSV">
+                <button type="button" class="btn btn-green btn-sm" id="importExcelBtn" disabled>✅ Cập nhật hàng loạt lên Web</button>
+              </div>
+              <p class="import-status" id="excelImportStatus"></p>
+            </div>
+
+            <div class="import-box">
+              <h3>🔄 Cách 2: Đồng bộ từ Google Sheets</h3>
+              <p class="import-hint">Bật Chia sẻ Google Sheets: <b>Bất kỳ ai có đường liên kết → Người xem</b> rồi dán link vào đây.</p>
+              <div class="import-row">
+                <input type="url" id="googleSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/..." aria-label="Link Google Sheets">
+                <button type="button" class="btn btn-navy btn-sm" id="importSheetBtn">🔄 Đồng bộ Google Sheets</button>
+              </div>
+              <p class="import-status" id="sheetImportStatus"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Form thêm / sửa 1 sản phẩm -->
+        <section class="panel" id="productFormPanel" hidden>
+          <div class="panel-hd">
+            <h2 id="productFormTitle">Thêm sản phẩm mới</h2>
+            <button type="button" class="btn btn-outline btn-sm" id="closeProductFormBtn">✕ Đóng</button>
+          </div>
+          <form id="productForm" class="prod-form-grid">
+            <label><span>Tên sản phẩm *</span><input type="text" id="pfName" required placeholder="VD: Hộp quà Tết Yến Sào 6 hũ"></label>
+            <label><span>Danh mục *</span><input type="text" id="pfCategory" list="categorySuggestions" required placeholder="VD: Yến, trà & quà sức khỏe"></label>
+            <datalist id="categorySuggestions">
+              <option value="Bánh mứt, hạt Tết">
+              <option value="Yến, trà & quà sức khỏe">
+              <option value="Làm đẹp & quà tặng">
+              <option value="Áo dài & đồ Tết cho bé">
+              <option value="Đầm dự tiệc cuối năm">
+              <option value="Quà biếu Tết">
+            </datalist>
+            <label><span>Link Shopee sản phẩm *</span><input type="url" id="pfLink" required placeholder="Dán link Shopee bất kỳ (-i.shop.item hoặc s.shopee.vn...)"></label>
+            <label><span>Giá bán hiện tại (VNĐ) *</span><input type="number" id="pfPrice" min="0" required placeholder="259000"></label>
+            <label><span>Giá gốc trước giảm (VNĐ)</span><input type="number" id="pfBefore" min="0" placeholder="350000"></label>
+            <label><span>Đã bán / tháng</span><input type="number" id="pfSold" min="0" value="0"></label>
+            <label><span>Số sao (0 - 5)</span><input type="number" id="pfStar" min="0" max="5" step="0.1" value="5"></label>
+            <label><span>Nhóm nổi bật</span>
+              <select id="pfGrp">
+                <option value="">Bình thường</option>
+                <option value="Mới thêm">Mới thêm</option>
+                <option value="Bán chạy">Bán chạy</option>
+                <option value="Đáng mua">Đáng mua</option>
+              </select>
+            </label>
+            <label><span>Link ảnh sản phẩm</span><input type="text" id="pfImg" placeholder="https://down-vn.img.susercontent.com/file/... hoặc img/..."></label>
+            <label><span>Thứ tự hiển thị</span><input type="number" id="pfSort" value="0"></label>
+            <label class="pf-check"><input type="checkbox" id="pfNew"> <span>Gắn nhãn "Mới"</span></label>
+            <label class="pf-check"><input type="checkbox" id="pfActive" checked> <span>Hiển thị trên trang bán hàng</span></label>
+            <div class="pf-actions">
+              <button type="submit" class="btn btn-primary" id="saveProductBtn">💾 Lưu sản phẩm</button>
+              <span class="import-status" id="productFormStatus"></span>
+            </div>
+          </form>
+        </section>
+
+        <!-- Bảng danh sách sản phẩm -->
+        <section class="panel">
+          <div class="panel-hd table-hd">
+            <div>
+              <h2>Kho sản phẩm trên Website</h2>
+              <p class="table-sub" id="prodMgmtCount">Đang tải sản phẩm...</p>
+            </div>
+            <div class="table-controls">
+              <input type="search" id="pmSearch" placeholder="Tìm tên sản phẩm..." aria-label="Tìm sản phẩm">
+              <select id="pmCategory" aria-label="Lọc danh mục"><option value="all">Tất cả danh mục</option></select>
+              <select id="pmStatus" aria-label="Lọc hiển thị">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">Đang hiển thị</option>
+                <option value="hidden">Đang ẩn</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hình</th>
+                  <th>Tên sản phẩm</th>
+                  <th>Danh mục</th>
+                  <th>Giá bán</th>
+                  <th>Giá gốc</th>
+                  <th>Đã bán</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="pmBody"></tbody>
+            </table>
+          </div>
+          <div class="pagination-bar">
+            <span id="pmPageInfo">Trang 1 / 1</span>
+            <div class="page-btns">
+              <button type="button" class="btn btn-outline btn-sm" id="pmPrevBtn">← Trước</button>
+              <button type="button" class="btn btn-outline btn-sm" id="pmNextBtn">Sau →</button>
+            </div>
+          </div>
+        </section>
+      </div><!-- /tabProducts -->
     </main>
   </div>
 

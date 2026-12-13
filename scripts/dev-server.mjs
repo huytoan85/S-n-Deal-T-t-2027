@@ -41,11 +41,13 @@ const MIME_TYPES = {
 };
 
 const API_ROUTES = new Map([
-  ['/api/track-click', { file: path.join(ROOT, 'api', 'track-click.js'), method: 'POST' }],
-  ['/api/admin/login', { file: path.join(ROOT, 'api', 'admin', 'login.js'), method: 'POST' }],
-  ['/api/admin/logout', { file: path.join(ROOT, 'api', 'admin', 'logout.js'), method: 'POST' }],
-  ['/api/admin/session', { file: path.join(ROOT, 'api', 'admin', 'session.js'), method: 'GET' }],
-  ['/api/admin/analytics', { file: path.join(ROOT, 'api', 'admin', 'analytics.js'), method: 'GET' }]
+  ['/api/products', { file: path.join(ROOT, 'api', 'products.js') }],
+  ['/api/track-click', { file: path.join(ROOT, 'api', 'track-click.js') }],
+  ['/api/admin/login', { file: path.join(ROOT, 'api', 'admin', 'login.js') }],
+  ['/api/admin/logout', { file: path.join(ROOT, 'api', 'admin', 'logout.js') }],
+  ['/api/admin/session', { file: path.join(ROOT, 'api', 'admin', 'session.js') }],
+  ['/api/admin/analytics', { file: path.join(ROOT, 'api', 'admin', 'analytics.js') }],
+  ['/api/admin/products', { file: path.join(ROOT, 'api', 'admin', 'products.js') }]
 ]);
 
 async function readBody(req) {
