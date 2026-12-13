@@ -19,16 +19,31 @@ const extractTagBody = (html, id) => {
   return m[1];
 };
 
-assert.equal(extractTagBody(currentHtml, 'data'), extractTagBody(baselineHtml, 'data'), '#data JSON changed!');
-assert.equal(extractTagBody(currentHtml, 'imgs'), extractTagBody(baselineHtml, 'imgs'), '#imgs JSON changed!');
-
 const products = JSON.parse(extractTagBody(currentHtml, 'data'));
+const baselineProducts = JSON.parse(extractTagBody(baselineHtml, 'data'));
+assert.equal(extractTagBody(currentHtml, 'imgs'), extractTagBody(baselineHtml, 'imgs'), '#imgs JSON changed!');
 assert.equal(products.length, 170, 'Expected exact 170 products');
+assert.equal(baselineProducts.length, 170);
+
+for (let i = 0; i < products.length; i += 1) {
+  const cur = products[i];
+  const base = baselineProducts[i];
+  for (const field of ['name', 'price', 'before', 'sold', 'star', 'img', 'cat', 'grp', 'new']) {
+    assert.deepEqual(cur[field], base[field], `Product[${i}].${field} changed`);
+  }
+  const bm = base.link.match(/product%2F(\d+)%2F(\d+)/);
+  assert.ok(bm, `Unexpected baseline link format at index ${i}`);
+  const expectedLink = `https://s.shopee.vn/an_redir?origin_link=https%3A%2F%2Fshopee.vn%2Fsan-pham-i.${bm[1]}.${bm[2]}&affiliate_id=17304110502&sub_id=sandealtet`;
+  assert.equal(cur.link, expectedLink, `Product[${i}].link mismatch`);
+  const parsed = cur.link.match(/-i\.(\d+)\.(\d+)/i);
+  assert.ok(parsed && parsed[1] === bm[1] && parsed[2] === bm[2], `parsePid check failed at index ${i}`);
+}
+
 assert.equal((currentHtml.match(/17323760063/g) || []).length, 0, 'Old affiliate ID 17323760063 must not exist');
-assert.ok(products.every((p) => p.link.includes('affiliate_id=17304110502') && p.link.includes('sub_id=sandealtet')), 'All 170 affiliate links must keep 17304110502 & sandealtet');
+assert.equal((currentHtml.match(/shopee\.vn%2Fproduct%2F/g) || []).length, 0, 'Legacy /product/ path must not remain');
 assert.ok(!currentHtml.includes('/admin'), 'Public storefront must never link to /admin');
 assert.ok(!currentHtml.includes('chart.js') && !currentHtml.includes('xlsx'), 'Public storefront must not load Dashboard libraries');
-console.log('PASS [1/6] 170 sản phẩm, ảnh và 170/170 link Affiliate giữ nguyên tuyệt đối.');
+console.log('PASS [1/6] 170 sản phẩm, ảnh và 170/170 link Affiliate chuẩn -i.shopId.itemId (17304110502) chính xác.');
 
 // 2. Kiểm tra logic lọc ngân sách ở mọi mốc giá & phân hoạch không trùng/không sót
 function matchBudget(price, budgetId) {
