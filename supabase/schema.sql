@@ -42,10 +42,136 @@ CREATE INDEX IF NOT EXISTS idx_product_clicks_device_type
 CREATE INDEX IF NOT EXISTS idx_product_clicks_product_time
   ON public.product_clicks (product_id, clicked_at DESC);
 
+-- Bảng lưu hash SHA-256 khóa bí mật cho RPC gateway (tùy chọn khi dùng SUPABASE_ANALYTICS_SECRET)
+CREATE TABLE IF NOT EXISTS public.analytics_gateway_keys (
+  id TEXT PRIMARY KEY,
+  key_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Bật Row Level Security và chặn toàn bộ quyền đọc/ghi công khai từ anon & authenticated.
--- Chỉ backend Serverless Function (dùng SUPABASE_SERVICE_ROLE_KEY) mới được ghi & đọc báo cáo.
 ALTER TABLE public.product_clicks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.analytics_gateway_keys ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.product_clicks FROM PUBLIC;
 REVOKE ALL ON TABLE public.product_clicks FROM anon;
 REVOKE ALL ON TABLE public.product_clicks FROM authenticated;
+
+REVOKE ALL ON TABLE public.analytics_gateway_keys FROM PUBLIC;
+REVOKE ALL ON TABLE public.analytics_gateway_keys FROM anon;
+REVOKE ALL ON TABLE public.analytics_gateway_keys FROM authenticated;
+
+-- RPC Gateway bảo mật bằng SHA-256 secret (dành cho Vercel Server gọi qua SUPABASE_PUBLISHABLE_KEY)
+CREATE OR REPLACE FUNCTION public.record_product_click(
+  p_secret TEXT,
+  p_event_id TEXT,
+  p_product_id TEXT,
+  p_shop_id TEXT,
+  p_product_name TEXT,
+  p_category TEXT,
+  p_price NUMERIC,
+  p_clicked_at TIMESTAMPTZ,
+  p_traffic_source TEXT,
+  p_utm_source TEXT,
+  p_utm_medium TEXT,
+  p_utm_campaign TEXT,
+  p_referrer_host TEXT,
+  p_device_type TEXT,
+  p_ip_hash TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+  v_id BIGINT;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.product_clicks (
+    event_id, product_id, shop_id, product_name, category, price,
+    clicked_at, traffic_source, utm_source, utm_medium, utm_campaign,
+    referrer_host, device_type, ip_hash
+  )
+  VALUES (
+    p_event_id, p_product_id, p_shop_id, p_product_name, p_category, p_price,
+    COALESCE(p_clicked_at, NOW()), p_traffic_source, p_utm_source, p_utm_medium, p_utm_campaign,
+    p_referrer_host, p_device_type, p_ip_hash
+  )
+  ON CONFLICT (event_id) DO NOTHING
+  RETURNING id INTO v_id;
+
+  RETURN pg_catalog.jsonb_build_object('stored', true, 'duplicate', v_id IS NULL);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_product_clicks(
+  p_secret TEXT,
+  p_since TIMESTAMPTZ DEFAULT NULL,
+  p_offset INT DEFAULT 0,
+  p_limit INT DEFAULT 1000
+)
+RETURNS TABLE (
+  event_id TEXT,
+  product_id TEXT,
+  shop_id TEXT,
+  product_name TEXT,
+  category TEXT,
+  price NUMERIC,
+  clicked_at TIMESTAMPTZ,
+  traffic_source TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  device_type TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_hash TEXT;
+BEGIN
+  v_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.analytics_gateway_keys
+    WHERE id = 'primary' AND key_hash = v_hash
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    c.event_id, c.product_id, c.shop_id, c.product_name, c.category, c.price,
+    c.clicked_at, c.traffic_source, c.utm_source, c.utm_medium, c.utm_campaign, c.device_type
+  FROM public.product_clicks c
+  WHERE p_since IS NULL OR c.clicked_at >= p_since
+  ORDER BY c.clicked_at ASC
+  LIMIT LEAST(GREATEST(p_limit, 1), 1000)
+  OFFSET GREATEST(p_offset, 0);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.record_product_click(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, NUMERIC, TIMESTAMPTZ, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.record_product_click(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, NUMERIC, TIMESTAMPTZ, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon;
+
+REVOKE ALL ON FUNCTION public.list_product_clicks(TEXT, TIMESTAMPTZ, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.list_product_clicks(TEXT, TIMESTAMPTZ, INT, INT) TO anon;
