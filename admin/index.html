@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Quản trị Analytics — Tạp Hóa Chú Tòn</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <!-- Màn hình đăng nhập -->
+  <section class="login-wrap" id="loginView">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="badge-tet">Săn Deal Tết 2027</span>
+        <h1>TẠP HÓA CHÚ TÒN</h1>
+        <p>Hệ thống thống kê hành vi &amp; lượt click sản phẩm</p>
+      </div>
+      <div class="alert alert-warn" id="configNotice" hidden></div>
+      <div class="alert alert-err" id="loginError" hidden></div>
+      <form id="loginForm" class="login-form">
+        <label>
+          <span>Tên đăng nhập</span>
+          <input type="text" id="usernameInput" name="username" autocomplete="username" required placeholder="Nhập tài khoản quản trị">
+        </label>
+        <label>
+          <span>Mật khẩu</span>
+          <input type="password" id="passwordInput" name="password" autocomplete="current-password" required placeholder="Nhập mật khẩu">
+        </label>
+        <button type="submit" class="btn btn-primary" id="loginBtn">Đăng nhập Dashboard</button>
+      </form>
+      <p class="login-foot">Khu vực bảo mật chỉ dành cho chủ website.</p>
+    </div>
+  </section>
+
+  <!-- Giao diện Dashboard chính -->
+  <div class="dash-wrap" id="dashView" hidden>
+    <header class="topbar">
+      <div class="topbar-in">
+        <div class="brand-area">
+          <div class="brand-pill">BI Analytics · UTC+7</div>
+          <h1>TẠP HÓA CHÚ TÒN — Săn Deal Tết 2027</h1>
+          <p class="sub-line" id="storageBadge">Đang tải trạng thái kết nối...</p>
+        </div>
+        <div class="topbar-actions">
+          <a href="/" target="_blank" rel="noopener" class="btn btn-outline-light">Xem trang bán hàng</a>
+          <button type="button" class="btn btn-gold" id="refreshBtn">↻ Làm mới dữ liệu</button>
+          <button type="button" class="btn btn-outline-light" id="logoutBtn">Đăng xuất</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dash-main">
+      <!-- Thanh bộ lọc báo cáo & xuất file -->
+      <section class="toolbar-card">
+        <div class="range-pills" id="rangePills" role="toolbar" aria-label="Khoảng thời gian báo cáo">
+          <button type="button" class="pill" data-range="today">Hôm nay</button>
+          <button type="button" class="pill" data-range="yesterday">Hôm qua</button>
+          <button type="button" class="pill active" data-range="7d">7 ngày gần nhất</button>
+          <button type="button" class="pill" data-range="30d">30 ngày gần nhất</button>
+          <button type="button" class="pill" data-range="this_month">Tháng này</button>
+          <button type="button" class="pill" data-range="last_month">Tháng trước</button>
+          <button type="button" class="pill" data-range="custom">Tùy chọn</button>
+        </div>
+        <div class="custom-dates" id="customDates" hidden>
+          <input type="date" id="fromDate" aria-label="Từ ngày">
+          <span>→</span>
+          <input type="date" id="toDate" aria-label="Đến ngày">
+          <button type="button" class="btn btn-navy btn-sm" id="applyCustomBtn">Áp dụng</button>
+        </div>
+        <div class="export-group">
+          <button type="button" class="btn btn-green btn-sm" id="exportExcelBtn">📊 Xuất Excel</button>
+          <button type="button" class="btn btn-navy btn-sm" id="exportCsvBtn">📄 Xuất CSV</button>
+        </div>
+      </section>
+
+      <div class="notice-bar" id="dataNotice"></div>
+
+      <!-- 8 thẻ KPI tổng quan -->
+      <section class="kpi-grid" aria-label="Chỉ số KPI tổng quan">
+        <article class="kpi-card">
+          <span class="kpi-lbl">Tổng số sản phẩm</span>
+          <strong class="kpi-val" id="kpiTotalProducts">170</strong>
+          <span class="kpi-sub">Danh mục Tết 2027</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">Lượt click hôm nay</span>
+          <strong class="kpi-val" id="kpiToday">0</strong>
+          <span class="kpi-sub">Tính theo giờ Việt Nam</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">Lượt click hôm qua</span>
+          <strong class="kpi-val" id="kpiYesterday">0</strong>
+          <span class="kpi-sub">Ngày liền trước</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">Lượt click 7 ngày</span>
+          <strong class="kpi-val" id="kpi7d">0</strong>
+          <span class="kpi-sub">7 ngày gần nhất</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">Lượt click 30 ngày</span>
+          <strong class="kpi-val" id="kpi30d">0</strong>
+          <span class="kpi-sub">30 ngày gần nhất</span>
+        </article>
+        <article class="kpi-card kpi-accent">
+          <span class="kpi-lbl">Tổng click toàn thời gian</span>
+          <strong class="kpi-val" id="kpiAllTime">0</strong>
+          <span class="kpi-sub">Tích lũy trên server</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">SP đã phát sinh click</span>
+          <strong class="kpi-val" id="kpiActiveProducts">0</strong>
+          <span class="kpi-sub" id="kpiActiveSub">trên tổng 170 sản phẩm</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-lbl">Tăng trưởng so với kỳ trước</span>
+          <strong class="kpi-val" id="kpiGrowth">0%</strong>
+          <span class="kpi-sub" id="kpiGrowthSub">Theo kỳ đang chọn</span>
+        </article>
+      </section>
+
+      <!-- 6 Biểu đồ trực quan -->
+      <section class="charts-grid" aria-label="Biểu đồ phân tích">
+        <article class="panel panel-wide">
+          <div class="panel-hd">
+            <h2>Lượt click theo ngày</h2>
+            <span class="panel-tag" id="dailyTag">7 ngày gần nhất</span>
+          </div>
+          <div class="chart-wrap"><canvas id="dailyChart"></canvas></div>
+          <div class="chart-empty" id="dailyEmpty" hidden>Chưa có lượt click trong khoảng thời gian này.</div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-hd">
+            <h2>Tỷ trọng nguồn truy cập</h2>
+            <span class="panel-tag">UTM &amp; Referrer</span>
+          </div>
+          <div class="chart-wrap"><canvas id="sourceChart"></canvas></div>
+          <div class="chart-empty" id="sourceEmpty" hidden>Chưa có dữ liệu nguồn truy cập.</div>
+        </article>
+
+        <article class="panel panel-wide">
+          <div class="panel-hd">
+            <h2>Top 10 sản phẩm nhiều click nhất</h2>
+            <span class="panel-tag">Theo kỳ đang lọc</span>
+          </div>
+          <div class="chart-wrap chart-tall"><canvas id="topProductsChart"></canvas></div>
+          <div class="chart-empty" id="topProductsEmpty" hidden>Chưa có sản phẩm nào phát sinh lượt click trong kỳ này.</div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-hd">
+            <h2>Tỷ lệ thiết bị truy cập</h2>
+            <span class="panel-tag">Mobile / Desktop / Tablet</span>
+          </div>
+          <div class="chart-wrap"><canvas id="deviceChart"></canvas></div>
+          <div class="chart-empty" id="deviceEmpty" hidden>Chưa có dữ liệu thiết bị.</div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-hd">
+            <h2>Lượt click theo danh mục</h2>
+            <span class="panel-tag">6 nhóm hàng Tết</span>
+          </div>
+          <div class="chart-wrap"><canvas id="categoryChart"></canvas></div>
+          <div class="chart-empty" id="categoryEmpty" hidden>Chưa có dữ liệu theo danh mục.</div>
+        </article>
+
+        <article class="panel panel-wide">
+          <div class="panel-hd">
+            <h2>Khung giờ khách hàng quan tâm</h2>
+            <span class="panel-tag">00h – 23h (UTC+7)</span>
+          </div>
+          <div class="chart-wrap"><canvas id="hourlyChart"></canvas></div>
+          <div class="chart-empty" id="hourlyEmpty" hidden>Chưa có dữ liệu theo khung giờ.</div>
+        </article>
+      </section>
+
+      <!-- Gợi ý Marketing từ dữ liệu thực tế -->
+      <section class="panel insights-sec" aria-label="Gợi ý marketing">
+        <div class="panel-hd">
+          <h2>Gợi ý Marketing từ dữ liệu thực tế</h2>
+          <span class="panel-tag">Chỉ tổng hợp từ click thực — không suy diễn đơn hàng</span>
+        </div>
+        <div class="insights-grid" id="insightsGrid"></div>
+      </section>
+
+      <!-- Bảng xếp hạng sản phẩm -->
+      <section class="panel table-sec" aria-label="Bảng xếp hạng sản phẩm">
+        <div class="panel-hd table-hd">
+          <div>
+            <h2>Bảng xếp hạng 170 sản phẩm</h2>
+            <p class="table-sub" id="tableCountInfo">Hiển thị 170 sản phẩm</p>
+          </div>
+          <div class="table-controls">
+            <input type="search" id="tableSearch" placeholder="Tìm tên sản phẩm..." aria-label="Tìm trong bảng xếp hạng">
+            <select id="tableCategory" aria-label="Lọc danh mục">
+              <option value="all">Tất cả danh mục</option>
+            </select>
+            <select id="tableClickFilter" aria-label="Lọc theo lượt click">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="clicked">Đã có click (&gt; 0)</option>
+              <option value="zero">Chưa có click (= 0)</option>
+            </select>
+            <select id="tableSort" aria-label="Sắp xếp bảng">
+              <option value="period_desc">Click kỳ lọc (cao → thấp)</option>
+              <option value="total_desc">Tổng click (cao → thấp)</option>
+              <option value="today_desc">Click hôm nay (cao → thấp)</option>
+              <option value="growth_desc">Tăng trưởng nhanh nhất</option>
+              <option value="price_desc">Giá cao → thấp</option>
+              <option value="price_asc">Giá thấp → cao</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Hạng</th>
+                <th>Hình</th>
+                <th>Tên sản phẩm</th>
+                <th>Danh mục</th>
+                <th>Giá bán</th>
+                <th>Hôm nay</th>
+                <th>7 ngày</th>
+                <th>30 ngày</th>
+                <th>Tổng click</th>
+                <th>Tăng trưởng</th>
+                <th>Nguồn chính</th>
+              </tr>
+            </thead>
+            <tbody id="rankingBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination-bar">
+          <span id="pageInfo">Trang 1 / 1</span>
+          <div class="page-btns">
+            <button type="button" class="btn btn-outline btn-sm" id="prevPageBtn">← Trước</button>
+            <button type="button" class="btn btn-outline btn-sm" id="nextPageBtn">Sau →</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>
