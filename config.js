@@ -8,6 +8,8 @@ window.SITE_CONFIG = {
   newYearTitle: 'CHÚC MỪNG NĂM MỚI 2027',
   newYearSubtitle: 'AN KHANG – THỊNH VƯỢNG – VẠN SỰ NHƯ Ý',
   trackEndpoint: '/api/track-click',
+  zaloGroupUrl: 'https://zalo.me/g/xjmjqi637',
+  zaloGroupLabel: 'Nhóm Zalo',
   budgetOptions: [
     {
       id: 'all',
